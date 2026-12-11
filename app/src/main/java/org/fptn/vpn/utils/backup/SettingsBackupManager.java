@@ -69,6 +69,7 @@ public final class SettingsBackupManager {
         String splitTunnelDomains;
         Boolean domainBlacklistEnabled;
         String domainBlacklist;
+        Boolean domainBlacklistAdvancedMode;
         Boolean customDnsEnabled;
         String customDnsIpv4;
         Boolean reconnectOnChangeNetworkType;
@@ -106,6 +107,7 @@ public final class SettingsBackupManager {
         settings.splitTunnelDomains = SharedPrefUtils.getSplitTunnelDomains(context);
         settings.domainBlacklistEnabled = SharedPrefUtils.getDomainBlacklistEnabled(context);
         settings.domainBlacklist = SharedPrefUtils.getDomainBlacklistDomains(context);
+        settings.domainBlacklistAdvancedMode = SharedPrefUtils.getDomainBlacklistAdvancedModeEnabled(context);
         settings.customDnsEnabled = SharedPrefUtils.getCustomDnsEnabled(context);
         settings.customDnsIpv4 = SharedPrefUtils.getCustomDnsIpv4(context);
         settings.reconnectOnChangeNetworkType = SharedPrefUtils.getReconnectOnChangeNetworkTypeEnabled(context);
@@ -177,6 +179,9 @@ public final class SettingsBackupManager {
         }
         if (settings.domainBlacklist != null) {
             SharedPrefUtils.saveDomainBlacklistDomains(context, settings.domainBlacklist);
+        }
+        if (settings.domainBlacklistAdvancedMode != null) {
+            SharedPrefUtils.saveDomainBlacklistAdvancedModeEnabled(context, settings.domainBlacklistAdvancedMode);
         }
         if (settings.customDnsEnabled != null) {
             SharedPrefUtils.saveCustomDnsEnabled(context, settings.customDnsEnabled);
