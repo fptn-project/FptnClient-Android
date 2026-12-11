@@ -22,10 +22,11 @@ package org.fptn.vpn.network;
 
 import android.content.Context;
 import android.content.res.Resources;
+import android.icu.text.IDNA;
 
 import com.elvishew.xlog.XLog;
+
 import org.fptn.vpn.R;
-import org.fptn.vpn.utils.SharedPrefUtils;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -33,6 +34,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Set;
 import java.util.zip.GZIPInputStream;
 
@@ -47,53 +49,94 @@ public class DomainBlocker {
     private static final int[] SPLIT_TUNNEL_DOMAIN_ARRAYS = {R.array.split_tunnel_domains};
 
     private final Set<String> blockedDomains;
+    private final Set<String> userBlockedDomains;
     private final Set<String> allowedDomains;
+    private final boolean advancedModeEnabled;
 
     public DomainBlocker(Context context, boolean adBlockEnabled, String domainBlacklist,
-            boolean blockDetectorDomains) {
+                         boolean blockDetectorDomains, boolean advancedModeEnabled) {
+        this.advancedModeEnabled = advancedModeEnabled;
         blockedDomains = new HashSet<>();
+        userBlockedDomains = parseDomainBlacklist(domainBlacklist, advancedModeEnabled);
         allowedDomains = new HashSet<>();
         for (String domain : context.getResources().getStringArray(R.array.allowed_domains)) {
-            String d = domain.trim().toLowerCase();
-            if (d.contains(".")) {
+            String d = normalizeDomain(domain);
+            if (d != null && d.contains(".")) {
                 allowedDomains.add(d);
             }
         }
         if (adBlockEnabled) {
             blockedDomains.addAll(loadBlocklist(context));
         }
-        blockedDomains.addAll(parseDomainBlacklist(domainBlacklist));
+        blockedDomains.addAll(userBlockedDomains);
         if (blockDetectorDomains) {
             for (int arrayId : SPLIT_TUNNEL_DOMAIN_ARRAYS) {
                 for (String domain : context.getResources().getStringArray(arrayId)) {
-                    String d = domain.trim().toLowerCase();
-                    if (d.contains(".")) {
+                    String d = normalizeDomain(domain);
+                    if (d != null && d.contains(".")) {
                         blockedDomains.add(d);
                     }
                 }
             }
         }
-        XLog.tag(TAG).i("Blocklist DNS loaded [domains=%d, allowed=%d]",
-                blockedDomains.size(), allowedDomains.size());
+        XLog.tag(TAG).i("Blocklist DNS loaded [domains=%d, allowed=%d, advanced=%b]",
+                blockedDomains.size(), allowedDomains.size(), advancedModeEnabled);
     }
 
     // Parses a user-entered domain list: newline/comma separated, optional
     // "domain:" prefix (fptn desktop config format), invalid entries ignored.
-    private static Set<String> parseDomainBlacklist(String text) {
+    private static Set<String> parseDomainBlacklist(String text, boolean advancedModeEnabled) {
         Set<String> domains = new HashSet<>();
         if (text == null) {
             return domains;
         }
-        for (String entry : text.split("[\\n,]")) {
-            String domain = entry.trim().toLowerCase();
-            if (domain.startsWith("domain:")) {
-                domain = domain.substring("domain:".length()).trim();
-            }
-            if (domain.contains(".")) {
+        for (String entry : text.split("[\n,]")) {
+            String domain = normalizeDomainRule(entry, advancedModeEnabled);
+            if (domain != null) {
                 domains.add(domain);
             }
         }
         return domains;
+    }
+
+    private static String normalizeDomainRule(String rule, boolean advancedModeEnabled) {
+        if (rule == null) {
+            return null;
+        }
+        String domain = rule.trim().toLowerCase(Locale.ROOT);
+        if (domain.startsWith("domain:")) {
+            domain = domain.substring("domain:".length()).trim();
+        }
+        if (advancedModeEnabled && domain.startsWith(".")) {
+            domain = domain.substring(1);
+        }
+        domain = normalizeDomain(domain);
+        if (domain == null || (!advancedModeEnabled && !domain.contains("."))) {
+            return null;
+        }
+        if (!advancedModeEnabled) {
+            return domain;
+        }
+
+        IDNA.Info info = new IDNA.Info();
+        StringBuilder ascii = IdnaHolder.INSTANCE.nameToASCII(domain, new StringBuilder(), info);
+        return info.hasErrors() || ascii.length() == 0 ? null : ascii.toString().toLowerCase(Locale.ROOT);
+    }
+
+    public static String normalizeDomain(String domain) {
+        if (domain == null) {
+            return null;
+        }
+        String normalized = domain.trim().toLowerCase(Locale.ROOT);
+        if (normalized.endsWith(".")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        return normalized.isEmpty() ? null : normalized;
+    }
+
+    private static class IdnaHolder {
+        private static final IDNA INSTANCE = IDNA.getUTS46Instance(IDNA.NONTRANSITIONAL_TO_ASCII
+                | IDNA.USE_STD3_RULES | IDNA.CHECK_BIDI | IDNA.CHECK_CONTEXTJ);
     }
 
     // Returns 127.0.0.1 (A) or ::1 (AAAA) so SDK gets a "successful" DNS response,
@@ -128,31 +171,37 @@ public class DomainBlocker {
     }
 
     public static boolean matches(Set<String> rules, String domain) {
-        if (domain == null) {
+        String d = normalizeDomain(domain);
+        if (d == null) {
             return false;
         }
-        String d = domain;
         while (d.contains(".")) {
             if (rules.contains(d)) {
                 return true;
             }
             d = d.substring(d.indexOf('.') + 1);
         }
-        return false;
+        return rules.contains(d);
     }
 
-    // Checks domain and all parent domains against allowlist and blocklist.
-    // e.g. "sub.ads.example.com" matches if "ads.example.com" or "example.com" is blocked.
-    // Allowlist is checked at each level first, so the most specific rule wins:
-    // allowing "example.com" still blocks "ads.example.com" if that is on the blocklist.
-    private boolean isDomainBlocked(String domain) {
-        if (domain == null) return false;
-        String d = domain;
+    // Checks domain, all parent domains, AND the bare TLD against blocklist.
+    // e.g. "sub.ads.example.com" matches if "ads.example.com", "example.com", or "com" is blocked.
+    // The most specific rule wins; user rules win a tie against the built-in allowlist.
+    boolean isDomainBlocked(String domain) {
+        String d = normalizeDomain(domain);
+        if (d == null) return false;
         while (d.contains(".")) {
+            if (userBlockedDomains.contains(d)) return true;
             if (allowedDomains.contains(d)) return false;
             if (blockedDomains.contains(d)) return true;
             int dot = d.indexOf('.');
             d = d.substring(dot + 1);
+        }
+        // Bare TLD check — only active in advanced mode to avoid false positives
+        if (advancedModeEnabled) {
+            if (userBlockedDomains.contains(d)) return true;
+            if (allowedDomains.contains(d)) return false;
+            if (blockedDomains.contains(d)) return true;
         }
         return false;
     }
@@ -172,7 +221,7 @@ public class DomainBlocker {
                 if (commentIdx >= 0) {
                     line = line.substring(0, commentIdx);
                 }
-                line = line.trim().toLowerCase();
+                line = line.trim().toLowerCase(Locale.ROOT);
                 if (line.isEmpty()) {
                     continue;
                 }
@@ -189,7 +238,8 @@ public class DomainBlocker {
                 } else {
                     domain = line;
                 }
-                if (!domain.contains(".") || domain.equals("0.0.0.0")) {
+                domain = normalizeDomain(domain);
+                if (domain == null || !domain.contains(".") || domain.equals("0.0.0.0")) {
                     continue;
                 }
                 domains.add(domain);

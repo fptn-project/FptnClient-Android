@@ -15,6 +15,7 @@ plugins {
     // means `foss` builds don't require google-services.json.
     id("com.google.gms.google-services") apply false
     alias(libs.plugins.crashlytics) apply false
+    kotlin("plugin.lombok")
 }
 
 // Apply the Google/Firebase plugins only when a `gms` variant is being built
@@ -53,7 +54,7 @@ android {
                 } else {
                     println(
                         "Warning: keystore.properties file not found. " +
-                            "Release signing configuration will not be applied.",
+                                "Release signing configuration will not be applied.",
                     )
                 }
             }
@@ -196,6 +197,7 @@ dependencies {
     androidTestImplementation(libs.androidx.runner)
     androidTestImplementation(libs.androidx.testing)
     androidTestImplementation(libs.assertj.core)
+    testImplementation(kotlin("test"))
 }
 java {
     toolchain {
@@ -288,4 +290,7 @@ afterEvaluate {
     }.configureEach {
         dependsOn("downloadBlocklist")
     }
+}
+repositories {
+    mavenCentral()
 }

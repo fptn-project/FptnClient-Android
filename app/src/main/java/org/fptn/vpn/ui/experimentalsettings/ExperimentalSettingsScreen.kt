@@ -42,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,7 +53,6 @@ import org.fptn.vpn.enums.ConnectionState
 import org.fptn.vpn.services.tile.FptnTileService
 import org.fptn.vpn.services.vpn.FptnService
 import org.fptn.vpn.ui.common.BottomNavBar
-import org.fptn.vpn.ui.common.LinkifiedText
 import org.fptn.vpn.ui.common.MultilineTextInputDialog
 import org.fptn.vpn.ui.common.ShareDialog
 import org.fptn.vpn.ui.common.findActivity
@@ -90,12 +90,31 @@ fun ExperimentalSettingsScreen(
     var allowLandscape by remember { mutableStateOf(SharedPrefUtils.getAllowLandscape(context)) }
     var adBlockEnabled by remember { mutableStateOf(SharedPrefUtils.getAdBlockEnabled(context)) }
     var domainBlacklistEnabled by remember { mutableStateOf(SharedPrefUtils.getDomainBlacklistEnabled(context)) }
-    var reconnectOnChangeNetworkType by remember { mutableStateOf(SharedPrefUtils.getReconnectOnChangeNetworkTypeEnabled(context)) }
+    var domainBlacklistAdvancedEnabled by remember {
+        mutableStateOf(
+            SharedPrefUtils.getDomainBlacklistAdvancedModeEnabled(
+                context
+            )
+        )
+    }
+    var reconnectOnChangeNetworkType by remember {
+        mutableStateOf(
+            SharedPrefUtils.getReconnectOnChangeNetworkTypeEnabled(
+                context
+            )
+        )
+    }
     var reconnectOnChangeIp by remember { mutableStateOf(SharedPrefUtils.getReconnectOnChangeIPEnabled(context)) }
     var attemptsCountProgress by remember { mutableFloatStateOf(initialAttemptsCountProgress(context)) }
     var delayBetweenProgress by remember { mutableFloatStateOf((SharedPrefUtils.getDelayBetweenReconnect(context) - 1).toFloat()) }
     var resetServerAfterDisconnect by remember { mutableStateOf(SharedPrefUtils.getResetSelectedServerEnabled(context)) }
-    var resetServerAfterDisconnectOnException by remember { mutableStateOf(SharedPrefUtils.getResetSelectedServerOnExceptionEnabled(context)) }
+    var resetServerAfterDisconnectOnException by remember {
+        mutableStateOf(
+            SharedPrefUtils.getResetSelectedServerOnExceptionEnabled(
+                context
+            )
+        )
+    }
     var connectFailedHelpEnabled by remember { mutableStateOf(SharedPrefUtils.getConnectFailedHelpEnabled(context)) }
     var autoFallbackEnabled by remember { mutableStateOf(SharedPrefUtils.getAutoFallbackEnabled(context)) }
     var fallbackThresholdProgress by remember { mutableFloatStateOf(initialFallbackThresholdProgress(context)) }
@@ -111,6 +130,7 @@ fun ExperimentalSettingsScreen(
         showTrafficChart = true
         adBlockEnabled = true
         domainBlacklistEnabled = true
+        domainBlacklistAdvancedEnabled = false
         reconnectOnChangeNetworkType = true
         reconnectOnChangeIp = true
         attemptsCountProgress = 2f
@@ -130,6 +150,7 @@ fun ExperimentalSettingsScreen(
         SharedPrefUtils.saveAdBlockEnabled(context, true)
         SharedPrefUtils.saveDomainBlacklistEnabled(context, true)
         SharedPrefUtils.saveDomainBlacklistDomains(context, Constants.DOMAIN_BLACKLIST_DEFAULT)
+        SharedPrefUtils.saveDomainBlacklistAdvancedModeEnabled(context, false)
         SharedPrefUtils.saveReconnectOnChangeNetworkTypeEnabled(context, true)
         SharedPrefUtils.saveReconnectOnChangeIPEnabled(context, true)
         SharedPrefUtils.saveReconnectAttemptsCount(context, ATTEMPTS_COUNT_VALUES[2])
@@ -168,17 +189,21 @@ fun ExperimentalSettingsScreen(
                             Toast.makeText(context, R.string.tile_already_added, Toast.LENGTH_SHORT).show()
                             tileButtonUsedUp = true
                         }
+
                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> {
                             XLog.tag(TAG).i("Quick settings tile added successfully")
                             Toast.makeText(context, R.string.tile_added_successfully, Toast.LENGTH_SHORT).show()
                             tileButtonUsedUp = true
                         }
+
                         StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> {
                             XLog.tag(TAG).w("Quick settings tile request was declined")
                             tileButtonEnabled = true
                         }
+
                         else -> {
-                            XLog.tag(TAG).w("Quick settings tile request returned unexpected result [code=%d]", resultCode)
+                            XLog.tag(TAG)
+                                .w("Quick settings tile request returned unexpected result [code=%d]", resultCode)
                             tileButtonEnabled = true
                         }
                     }
@@ -257,28 +282,44 @@ fun ExperimentalSettingsScreen(
             ExperimentalCard {
                 CardTitle(stringResource(R.string.domain_blacklist_title))
                 CardDescription(stringResource(R.string.domain_blacklist_description))
-                Row(
+
+                Text(
+                    text = stringResource(R.string.domain_blacklist_list_link),
+                    color = White.copy(alpha = 0.8f),
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                    textDecoration = TextDecoration.Underline,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    LinkifiedText(
-                        text = stringResource(R.string.domain_blacklist_enable),
-                        linkText = stringResource(R.string.domain_blacklist_enable_link),
-                        onLinkClick = { showDomainBlacklistDialog = true },
-                        color = White,
-                        fontSize = 14.sp,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Switch(
-                        checked = domainBlacklistEnabled,
-                        onCheckedChange = {
-                            domainBlacklistEnabled = it
-                            SharedPrefUtils.saveDomainBlacklistEnabled(context, it)
-                        },
-                    )
-                }
+                        .padding(start = 12.dp, end = 12.dp, bottom = 8.dp)
+                        .clickable { showDomainBlacklistDialog = true }
+                )
+
+                SwitchRow(
+                    text = stringResource(R.string.domain_blacklist_enable),
+                    checked = domainBlacklistEnabled,
+                    onCheckedChange = {
+                        domainBlacklistEnabled = it
+                        SharedPrefUtils.saveDomainBlacklistEnabled(context, it)
+
+                        if (!it) {
+                            domainBlacklistAdvancedEnabled = false
+                            SharedPrefUtils.saveDomainBlacklistAdvancedModeEnabled(context, false)
+                        }
+                    },
+                )
+
+                SwitchRow(
+                    text = stringResource(R.string.domain_blacklist_advanced_enable),
+                    checked = domainBlacklistAdvancedEnabled,
+                    enabled = domainBlacklistEnabled,
+                    onCheckedChange = {
+                        domainBlacklistAdvancedEnabled = it
+                        SharedPrefUtils.saveDomainBlacklistAdvancedModeEnabled(context, it)
+                    },
+                )
+
+                CardDescription(stringResource(R.string.domain_blacklist_advanced_description))
             }
 
             ExperimentalCard {
@@ -376,7 +417,10 @@ fun ExperimentalSettingsScreen(
                 if (autoFallbackEnabled) {
                     DiscreteSeekBar(
                         label = stringResource(R.string.auto_fallback_threshold_label),
-                        valueText = String.format(stringResource(R.string.auto_fallback_threshold_value), FALLBACK_THRESHOLD_VALUES[fallbackThresholdProgress.toInt()]),
+                        valueText = String.format(
+                            stringResource(R.string.auto_fallback_threshold_value),
+                            FALLBACK_THRESHOLD_VALUES[fallbackThresholdProgress.toInt()]
+                        ),
                         progress = fallbackThresholdProgress,
                         onProgressChange = {
                             fallbackThresholdProgress = it
@@ -405,7 +449,10 @@ fun ExperimentalSettingsScreen(
                 )
                 DiscreteSeekBar(
                     label = stringResource(R.string.delay_between_attempts),
-                    valueText = String.format(stringResource(R.string.delay_between_attempts_seconds), delayBetweenProgress.toInt() + 1),
+                    valueText = String.format(
+                        stringResource(R.string.delay_between_attempts_seconds),
+                        delayBetweenProgress.toInt() + 1
+                    ),
                     progress = delayBetweenProgress,
                     onProgressChange = {
                         delayBetweenProgress = it
@@ -564,7 +611,13 @@ private fun ExperimentalCard(paddingBottom: Dp = 16.dp, content: @Composable Col
 
 @Composable
 private fun CardTitle(text: String) {
-    Text(text = text, color = White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp))
+    Text(
+        text = text,
+        color = White,
+        fontSize = 16.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(bottom = 4.dp)
+    )
 }
 
 @Composable
@@ -573,15 +626,24 @@ private fun CardDescription(text: String) {
 }
 
 @Composable
-private fun SwitchRow(text: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun SwitchRow(text: String, checked: Boolean, enabled: Boolean = true, onCheckedChange: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = text, color = White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Text(
+            text = text,
+            color = if (enabled) White else White.copy(alpha = 0.5f),
+            fontSize = 14.sp,
+            modifier = Modifier.weight(1f)
+        )
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange
+        )
     }
 }
 

@@ -313,10 +313,6 @@ public class FptnService extends VpnService {
         }
     }
 
-    public void updateConnectionState(ConnectionState connectionState, int reconnectionCount, int senderConnectionId) {
-        updateConnectionState(connectionState, reconnectionCount, senderConnectionId, null);
-    }
-
     public void updateConnectionState(ConnectionState connectionState, int reconnectionCount, int senderConnectionId, String disconnectReason) {
         if (connectionState == ConnectionState.DISCONNECTED) {
             FptnConnection current = activeConnection.get();
@@ -792,10 +788,6 @@ public class FptnService extends VpnService {
         });
     }
 
-    private void switchState(ConnectionState connectionState, int reconnectCount) {
-        switchState(connectionState, reconnectCount, null);
-    }
-
     private void switchState(ConnectionState connectionState, int reconnectCount, String disconnectReason) {
         XLog.tag(TAG).i("State transition -> %s%s", connectionState,
                 reconnectCount > 0 ? " [attempt " + reconnectCount + "]" : "");
@@ -807,7 +799,7 @@ public class FptnService extends VpnService {
             }
             case CONNECTING -> setConnectionState(ConnectionState.CONNECTING, null);
             case CONNECTED -> {
-                // Success fully closes the recovery episode: clear the restore flag, zero the
+                // Successfully closes the recovery episode: clear the restore flag, zero the
                 // attempt counters, refill the budget and drop any pending restore work.
                 restoringSession = false;
                 restoreRetryCount.set(0);
@@ -947,8 +939,8 @@ public class FptnService extends VpnService {
         if (bypassDomains == null && useDetectorDomains && splitTunnelEnabled) {
             Set<String> domains = new HashSet<>();
             for (String domain : SharedPrefUtils.getSplitTunnelDomains(this).split("[\\n,]")) {
-                String d = domain.trim().toLowerCase();
-                if (d.contains(".")) {
+                String d = DomainBlocker.normalizeDomain(domain);
+                if (d != null && d.contains(".")) {
                     domains.add(d);
                 }
             }
@@ -958,9 +950,10 @@ public class FptnService extends VpnService {
 
         boolean adBlockEnabled = SharedPrefUtils.getAdBlockEnabled(this);
         boolean domainBlacklistEnabled = SharedPrefUtils.getDomainBlacklistEnabled(this);
+        boolean domainBlacklistAdvancedEnabled = SharedPrefUtils.getDomainBlacklistAdvancedModeEnabled(this);
         String domainBlacklist = domainBlacklistEnabled ? SharedPrefUtils.getDomainBlacklistDomains(this) : null;
         DomainBlocker domainBlocker = new DomainBlocker(this, adBlockEnabled, domainBlacklist,
-                useDetectorDomains && connectionDomains == null);
+                useDetectorDomains && connectionDomains == null, domainBlacklistAdvancedEnabled);
 
         boolean customDnsEnabled = SharedPrefUtils.getCustomDnsEnabled(this);
         String customDnsIpv4 = customDnsEnabled ? SharedPrefUtils.getCustomDnsIpv4(this) : null;
@@ -999,7 +992,6 @@ public class FptnService extends VpnService {
     private void handleFallbackToAllServers() {
         XLog.tag(TAG).i("Fallback: initiating all-server scan after repeated failures");
         try {
-            String lastServerInfo = getActionConnectServerInfo();
             setActiveConnection(null);
 
             String sniHostname = SharedPrefUtils.getSniHostname(getApplicationContext());
@@ -1194,10 +1186,14 @@ public class FptnService extends VpnService {
     private String resolveDisconnectReason(String key) {
         if (key == null) return null;
         switch (key) {
-            case DISCONNECT_REASON_SYSTEM_REVOKED:    return getString(R.string.disconnect_reason_system_revoked);
-            case DISCONNECT_REASON_CLOSED_UNEXPECTEDLY: return getString(R.string.disconnect_reason_closed_unexpectedly);
-            case DISCONNECT_REASON_UNEXPECTED_ERROR:  return getString(R.string.disconnect_reason_unexpected_error);
-            default: return key;
+            case DISCONNECT_REASON_SYSTEM_REVOKED:
+                return getString(R.string.disconnect_reason_system_revoked);
+            case DISCONNECT_REASON_CLOSED_UNEXPECTEDLY:
+                return getString(R.string.disconnect_reason_closed_unexpectedly);
+            case DISCONNECT_REASON_UNEXPECTED_ERROR:
+                return getString(R.string.disconnect_reason_unexpected_error);
+            default:
+                return key;
         }
     }
 
